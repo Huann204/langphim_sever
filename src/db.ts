@@ -1,0 +1,203 @@
+import { MongoClient, type Collection, type Db, type ObjectId } from "mongodb";
+
+/*
+ * Kết nối MongoDB dùng chung cho cả ứng dụng (mở một lần khi có request đầu tiên).
+ * Cần biến môi trường MONGODB_URI; tên database lấy từ MONGODB_DB (mặc định "langphim").
+ */
+
+export interface UserDoc {
+  _id: ObjectId;
+  email: string;
+  name: string;
+  /** Không có với tài khoản chỉ đăng nhập bằng Google */
+  passwordHash?: string;
+  /** Mã người dùng Google ("sub") khi đã liên kết Google */
+  googleId?: string;
+  /** Ảnh đại diện đang dùng (ảnh có sẵn hoặc ảnh Google) */
+  avatar?: string;
+  /** Ảnh từ tài khoản Google, để người dùng chọn lại được */
+  googleAvatar?: string;
+  gender?: "male" | "female" | "unknown";
+  /** Lần cuối mở chuông thông báo: thông báo chung đăng sau mốc này là "chưa đọc" */
+  notificationsReadAt?: Date;
+  createdAt: Date;
+}
+
+export interface SessionDoc {
+  /** sha256 của token trong cookie (không lưu token gốc) */
+  _id: string;
+  userId: ObjectId;
+  expiresAt: Date;
+}
+
+export interface CommentDoc {
+  _id: ObjectId;
+  movieSlug: string;
+  kind: "comment" | "review";
+  /** null với bình luận gốc, có giá trị với phản hồi */
+  parentId: ObjectId | null;
+  userId: ObjectId;
+  userName: string;
+  userAvatar?: string;
+  content: string;
+  spoiler: boolean;
+  episode?: string;
+  rating?: number;
+  up: number;
+  down: number;
+  createdAt: Date;
+}
+
+export interface VoteDoc {
+  /** `${commentId}:${userId}` để mỗi người chỉ có 1 lượt bình chọn mỗi bình luận */
+  _id: string;
+  commentId: ObjectId;
+  userId: ObjectId;
+  value: 1 | -1;
+}
+
+export interface ReportDoc {
+  _id?: ObjectId;
+  commentId: ObjectId;
+  userId: ObjectId;
+  reason: string;
+  createdAt: Date;
+}
+
+/** Phim yêu thích của một người dùng (mỗi người mỗi phim một bản ghi) */
+export interface FavoriteDoc {
+  _id?: ObjectId;
+  userId: ObjectId;
+  slug: string;
+  name: string;
+  originName?: string;
+  poster: string;
+  year?: number;
+  quality?: string;
+  episodeCurrent?: string;
+  savedAt: Date;
+}
+
+/** Phim đang xem dở (mục "Xem tiếp"): tập gần nhất và vị trí đang xem */
+export interface HistoryDoc {
+  _id?: ObjectId;
+  userId: ObjectId;
+  slug: string;
+  name: string;
+  originName?: string;
+  poster: string;
+  backdrop?: string;
+  serverId: string;
+  episodeSlug: string;
+  episodeName: string;
+  position: number;
+  duration: number;
+  updatedAt: Date;
+}
+
+/** Vị trí đã xem của từng tập (để xem lại tập cũ vẫn tiếp tục đúng chỗ) */
+export interface ProgressDoc {
+  _id?: ObjectId;
+  userId: ObjectId;
+  slug: string;
+  episodeSlug: string;
+  position: number;
+  updatedAt: Date;
+}
+
+/**
+ * Thông báo riêng của một người: có người trả lời trong chuỗi bình luận họ viết / tham gia.
+ * Gộp: mỗi người chỉ có một thông báo CHƯA ĐỌC cho mỗi chuỗi, trả lời mới thì cập nhật thông báo đó.
+ */
+export interface NotificationDoc {
+  _id: ObjectId;
+  /** Người nhận */
+  userId: ObjectId;
+  type: "reply";
+  movieSlug: string;
+  movieName?: string;
+  /** Bình luận gốc của chuỗi và phản hồi mới nhất */
+  commentId: ObjectId;
+  replyId: ObjectId;
+  /** Người nhận là người viết bình luận gốc (không có ở bản ghi cũ: coi là true) */
+  own?: boolean;
+  /** Người trả lời mới nhất */
+  fromName: string;
+  fromAvatar?: string;
+  /** Những người đã trả lời (gộp trong thông báo này) */
+  fromUserIds?: ObjectId[];
+  /** Vài chữ đầu của phản hồi mới nhất */
+  excerpt: string;
+  read: boolean;
+  /** Lúc có phản hồi mới nhất */
+  createdAt: Date;
+}
+
+/** Thông báo chung do quản trị viên đăng, ai vào web cũng thấy */
+export interface AnnouncementDoc {
+  _id: ObjectId;
+  title: string;
+  content: string;
+  /** Link khi bấm vào (đường dẫn trong web hoặc https://...) */
+  link?: string;
+  createdAt: Date;
+}
+
+let mongo: Promise<{ client: MongoClient; db: Db }> | undefined;
+
+async function connect() {
+  const uri = process.env.MONGODB_URI;
+  if (!uri) throw new Error("Thiếu biến môi trường MONGODB_URI");
+  const client = new MongoClient(uri, { serverSelectionTimeoutMS: 10000 });
+  await client.connect();
+  const db = client.db(process.env.MONGODB_DB);
+
+  // Tạo index một lần (bỏ qua nếu đã có)
+  await Promise.all([
+    db.collection<UserDoc>("users").createIndex({ email: 1 }, { unique: true }),
+    db.collection<UserDoc>("users").createIndex({ googleId: 1 }, { unique: true, sparse: true }),
+    // Phiên hết hạn tự xoá
+    db.collection<SessionDoc>("sessions").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    db.collection<CommentDoc>("comments").createIndex({ movieSlug: 1, kind: 1, parentId: 1, createdAt: -1 }),
+    db.collection<CommentDoc>("comments").createIndex({ parentId: 1, createdAt: 1 }),
+    db.collection<VoteDoc>("votes").createIndex({ commentId: 1 }),
+    db.collection<ReportDoc>("reports").createIndex({ commentId: 1 }),
+    db.collection<FavoriteDoc>("favorites").createIndex({ userId: 1, slug: 1 }, { unique: true }),
+    db.collection<FavoriteDoc>("favorites").createIndex({ userId: 1, savedAt: -1 }),
+    db.collection<HistoryDoc>("history").createIndex({ userId: 1, slug: 1 }, { unique: true }),
+    db.collection<HistoryDoc>("history").createIndex({ userId: 1, updatedAt: -1 }),
+    db.collection<ProgressDoc>("progress").createIndex({ userId: 1, slug: 1, episodeSlug: 1 }, { unique: true }),
+    db.collection<ProgressDoc>("progress").createIndex({ userId: 1, updatedAt: -1 }),
+    db.collection<NotificationDoc>("notifications").createIndex({ userId: 1, createdAt: -1 }),
+    // Tìm thông báo chưa đọc của một chuỗi để gộp
+    db.collection<NotificationDoc>("notifications").createIndex({ userId: 1, commentId: 1, read: 1 }),
+    // Thông báo riêng tự xoá sau 90 ngày
+    db.collection<NotificationDoc>("notifications").createIndex({ createdAt: 1 }, { expireAfterSeconds: 90 * 24 * 3600 }),
+    db.collection<AnnouncementDoc>("announcements").createIndex({ createdAt: -1 }),
+  ]);
+  return { client, db };
+}
+
+export async function getDb(): Promise<Db> {
+  mongo ??= connect().catch((err) => {
+    mongo = undefined; // lần sau thử kết nối lại
+    throw err;
+  });
+  return (await mongo).db;
+}
+
+export async function collections() {
+  const db = await getDb();
+  return {
+    users: db.collection<UserDoc>("users") as Collection<UserDoc>,
+    sessions: db.collection<SessionDoc>("sessions"),
+    comments: db.collection<CommentDoc>("comments"),
+    votes: db.collection<VoteDoc>("votes"),
+    reports: db.collection<ReportDoc>("reports"),
+    favorites: db.collection<FavoriteDoc>("favorites"),
+    history: db.collection<HistoryDoc>("history"),
+    progress: db.collection<ProgressDoc>("progress"),
+    notifications: db.collection<NotificationDoc>("notifications"),
+    announcements: db.collection<AnnouncementDoc>("announcements"),
+  };
+}
