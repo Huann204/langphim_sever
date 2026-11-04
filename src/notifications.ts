@@ -88,10 +88,11 @@ function whoReplied(n: NotificationDoc) {
 
 /** Thông báo chung (mọi người) + thông báo riêng (nếu đã đăng nhập), mới nhất trước */
 export async function listNotifications(userId: ObjectId | null) {
-  const { notifications, announcements } = await collections();
-  const [news, mine] = await Promise.all([
+  const { notifications, announcements, roomNotifications } = await collections();
+  const [news, mine, rooms] = await Promise.all([
     announcements.find({}).sort({ createdAt: -1 }).limit(LIMIT).toArray(),
     userId ? notifications.find({ userId }).sort({ createdAt: -1 }).limit(LIMIT).toArray() : [],
+    userId ? roomNotifications.find({ userId }).sort({ createdAt: -1 }).limit(LIMIT).toArray() : [],
   ]);
   const items: NotificationItem[] = [
     ...news.map((a) => ({
@@ -111,6 +112,16 @@ export async function listNotifications(userId: ObjectId | null) {
       body: n.excerpt,
       link: `/phim/${n.movieSlug}#binh-luan`,
       avatar: n.fromAvatar || undefined,
+      createdAt: n.createdAt.toISOString(),
+      read: n.read,
+    })),
+    // Phòng xem chung mình bấm "Nhắc" đã bắt đầu (đọc / chưa đọc như thông báo trả lời)
+    ...rooms.map((n) => ({
+      id: n._id!.toHexString(),
+      type: "reply" as const,
+      title: n.title,
+      body: n.body,
+      link: `/xem-chung/${n.roomId.toHexString()}`,
       createdAt: n.createdAt.toISOString(),
       read: n.read,
     })),

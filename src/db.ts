@@ -133,6 +133,46 @@ export interface NotificationDoc {
   createdAt: Date;
 }
 
+/** Phòng xem chung (đồng bộ video + chat chạy trên máy chủ realtime, xem rooms.ts) */
+export interface RoomDoc {
+  _id: ObjectId;
+  hostId: ObjectId;
+  hostName: string;
+  hostAvatar?: string;
+  title: string;
+  movie: { slug: string; name: string; originName?: string; poster: string; backdrop?: string; year?: number };
+  /** Tập + server đang chiếu (chủ phòng đổi tập thì máy chủ realtime báo về) */
+  serverId: string;
+  episodeSlug: string;
+  episodeName: string;
+  /** Giờ bắt đầu chiếu (tạo phòng chiếu ngay thì là lúc tạo) */
+  startAt: Date;
+  /** public: hiện trong danh sách; private: chỉ ai có link */
+  visibility: "public" | "private";
+  /** Số người đang xem / cao nhất (máy chủ realtime báo về) */
+  viewers?: number;
+  peak?: number;
+  /** Lần cuối còn người xem */
+  lastActiveAt?: Date;
+  /** Chủ phòng bấm kết thúc */
+  endedAt?: Date;
+  /** Những người bấm "Nhắc" và lúc đã gửi nhắc */
+  reminders?: ObjectId[];
+  remindedAt?: Date;
+  createdAt: Date;
+}
+
+/** Thông báo riêng: phòng mình bấm "Nhắc" đã tới giờ chiếu */
+export interface RoomNotificationDoc {
+  _id?: ObjectId;
+  userId: ObjectId;
+  roomId: ObjectId;
+  title: string;
+  body: string;
+  read: boolean;
+  createdAt: Date;
+}
+
 /** Thông báo chung do quản trị viên đăng, ai vào web cũng thấy */
 export interface AnnouncementDoc {
   _id: ObjectId;
@@ -174,6 +214,10 @@ async function connect() {
     // Thông báo riêng tự xoá sau 90 ngày
     db.collection<NotificationDoc>("notifications").createIndex({ createdAt: 1 }, { expireAfterSeconds: 90 * 24 * 3600 }),
     db.collection<AnnouncementDoc>("announcements").createIndex({ createdAt: -1 }),
+    db.collection<RoomDoc>("rooms").createIndex({ visibility: 1, createdAt: -1 }),
+    db.collection<RoomDoc>("rooms").createIndex({ hostId: 1, createdAt: -1 }),
+    db.collection<RoomNotificationDoc>("room_notifications").createIndex({ userId: 1, createdAt: -1 }),
+    db.collection<RoomNotificationDoc>("room_notifications").createIndex({ createdAt: 1 }, { expireAfterSeconds: 30 * 24 * 3600 }),
   ]);
   return { client, db };
 }
@@ -199,5 +243,7 @@ export async function collections() {
     progress: db.collection<ProgressDoc>("progress"),
     notifications: db.collection<NotificationDoc>("notifications"),
     announcements: db.collection<AnnouncementDoc>("announcements"),
+    rooms: db.collection<RoomDoc>("rooms"),
+    roomNotifications: db.collection<RoomNotificationDoc>("room_notifications"),
   };
 }

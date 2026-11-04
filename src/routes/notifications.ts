@@ -19,10 +19,11 @@ notificationsRouter.get("/", withUser, async (_req, res) => {
 /** POST /api/notifications/read: đã mở chuông → đánh dấu tất cả là đã đọc */
 notificationsRouter.post("/read", requireUser, async (_req, res) => {
   const user = userOf(res);
-  const { users, notifications } = await collections();
+  const { users, notifications, roomNotifications } = await collections();
   await Promise.all([
     users.updateOne({ _id: user._id }, { $set: { notificationsReadAt: new Date() } }),
     notifications.updateMany({ userId: user._id, read: false }, { $set: { read: true } }),
+    roomNotifications.updateMany({ userId: user._id, read: false }, { $set: { read: true } }),
   ]);
   res.json({ ok: true });
 });
