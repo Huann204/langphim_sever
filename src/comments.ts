@@ -83,6 +83,68 @@ export async function listComments(movieSlug: string, kind: "comment" | "review"
   return roots.map((r) => toDto(r, myVotes, byParent.get(r._id.toHexString()) ?? []));
 }
 
+/** Bình luận mới trên toàn hệ thống để hiển thị trong dải Top bình luận ở trang chủ. */
+export async function listTopComments(limit: number, viewerId: ObjectId | null) {
+  const { comments, votes } = await collections();
+  const items = await comments
+    .find({ kind: "comment", parentId: null, content: { $ne: "" } })
+    .sort({ createdAt: -1 })
+    .limit(limit)
+    .toArray();
+
+  const replies = items.length
+    ? await comments.find({ parentId: { $in: items.map((c) => c._id) } }).sort({ createdAt: 1 }).toArray()
+    : [];
+  const byParent = new Map<string, CommentDto[]>();
+  for (const reply of replies) {
+    const key = reply.parentId!.toHexString();
+    byParent.set(key, [...(byParent.get(key) ?? []), toDto(reply, new Map())]);
+  }
+
+  const myVotes = new Map<string, 1 | -1>();
+  if (viewerId && items.length) {
+    for (const v of await votes.find({ userId: viewerId, commentId: { $in: items.map((c) => c._id) } }).toArray()) {
+      myVotes.set(v.commentId.toHexString(), v.value);
+    }
+  }
+  return items.map((c) => toDto(c, myVotes, byParent.get(c._id.toHexString()) ?? []));
+}
+
+/** Thống kê cộng đồng công khai cho các bảng xếp hạng dưới slider bình luận. */
+export async function communityStats(viewerId: ObjectId | null) {
+  const { comments, favorites } = await collections();
+  const [lively, favoriteMovies, latestDocs] = await Promise.all([
+    comments
+      .aggregate<{ slug: string; count: number }>([
+        { $match: { kind: "comment", parentId: null } },
+        { $group: { _id: "$movieSlug", count: { $sum: 1 } } },
+        { $sort: { count: -1, _id: 1 } },
+        { $limit: 10 },
+        { $project: { _id: 0, slug: "$_id", count: 1 } },
+      ])
+      .toArray(),
+    favorites
+      .aggregate<{ slug: string; name: string; poster: string; count: number }>([
+        { $sort: { savedAt: -1 } },
+        { $group: { _id: "$slug", name: { $first: "$name" }, poster: { $first: "$poster" }, count: { $sum: 1 } } },
+        { $sort: { count: -1, _id: 1 } },
+        { $limit: 10 },
+        { $project: { _id: 0, slug: "$_id", name: 1, poster: 1, count: 1 } },
+      ])
+      .toArray(),
+    comments.find({ kind: "comment", parentId: null, content: { $ne: "" } }).sort({ createdAt: -1 }).limit(8).toArray(),
+  ]);
+
+  const myVotes = new Map<string, 1 | -1>();
+  if (viewerId && latestDocs.length) {
+    const { votes } = await collections();
+    for (const vote of await votes.find({ userId: viewerId, commentId: { $in: latestDocs.map((c) => c._id) } }).toArray()) {
+      myVotes.set(vote.commentId.toHexString(), vote.value);
+    }
+  }
+  return { lively, favorites: favoriteMovies, latest: latestDocs.map((comment) => toDto(comment, myVotes)) };
+}
+
 export function dto(c: CommentDoc): CommentDto {
   return toDto(c, new Map());
 }

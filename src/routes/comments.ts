@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { ObjectId } from "mongodb";
 import { InputError, requireUser, userOf, withUser } from "../auth.js";
-import { MAX_CONTENT, cleanKind, cleanSlug, dto, listComments, parseId } from "../comments.js";
+import { MAX_CONTENT, cleanKind, cleanSlug, communityStats, dto, listComments, listTopComments, parseId } from "../comments.js";
 import { collections, type CommentDoc } from "../db.js";
 import { notifyReply } from "../notifications.js";
 
@@ -11,6 +11,19 @@ export const commentsRouter = Router();
 commentsRouter.get("/", withUser, async (req, res) => {
   const items = await listComments(cleanSlug(req.query.slug), cleanKind(req.query.kind), res.locals.user?._id ?? null);
   res.set("Cache-Control", "no-store").json({ items });
+});
+
+/** GET /api/comments/top?limit=20 → bình luận được yêu thích nhất trên toàn bộ phim */
+commentsRouter.get("/top", withUser, async (req, res) => {
+  const limit = Math.min(20, Math.max(1, Number(req.query.limit) || 12));
+  const items = await listTopComments(limit, res.locals.user?._id ?? null);
+  res.set("Cache-Control", "no-store").json({ items });
+});
+
+/** GET /api/comments/community → bảng sôi nổi, yêu thích và bình luận mới */
+commentsRouter.get("/community", withUser, async (_req, res) => {
+  const data = await communityStats(res.locals.user?._id ?? null);
+  res.set("Cache-Control", "no-store").json(data);
 });
 
 /** GET /api/comments/my-rating?slug=... → mức đánh giá của người đang đăng nhập cho phim (hoặc null) */
