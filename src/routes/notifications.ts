@@ -4,7 +4,7 @@ import { InputError, currentUser, requireUser, userOf, withUser } from "../auth.
 import { collections } from "../db.js";
 import { isAdmin, listNotifications } from "../notifications.js";
 
-export const notificationsRouter = Router();
+export const notificationsRouter = Router(); 
 
 /**
  * GET /api/notifications → { items, readAt }
