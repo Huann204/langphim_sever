@@ -15,13 +15,21 @@ import {
 } from "../auth.js";
 import { collections, type UserDoc } from "../db.js";
 import { OAUTH_COOKIE, appUrl, fetchGoogleProfile, googleConfig, randomToken, redirectUri, safeNext } from "../google.js";
+import { awardXp, ensureUserXp, vnDay } from "../levels.js";
 
 export const authRouter = Router();
 
 /** GET /api/auth/me → người dùng đang đăng nhập hoặc null */
-authRouter.get("/me", withUser, (_req, res) => {
+authRouter.get("/me", withUser, async (_req, res) => {
   const user = res.locals.user;
-  res.set("Cache-Control", "no-store").json({ user: user ? publicUser(user) : null });
+  if (!user) {
+    res.set("Cache-Control", "no-store").json({ user: null });
+    return;
+  }
+  let xp = await ensureUserXp(user).catch(() => user.xp ?? 0);
+  const dailyBonus = await awardXp(user._id, "daily", `daily:${vnDay()}`).catch(() => 0);
+  xp += dailyBonus;
+  res.set("Cache-Control", "no-store").json({ user: publicUser({ ...user, xp }) });
 });
 
 /** POST /api/auth/login { email, password } */
@@ -46,7 +54,7 @@ authRouter.post("/register", async (req, res) => {
   const email = cleanEmail(req.body?.email);
   const password = cleanPassword(req.body?.password);
   const { users } = await collections();
-  const user = { _id: new ObjectId(), email, name, passwordHash: await hashPassword(password), createdAt: new Date() };
+  const user = { _id: new ObjectId(), email, name, passwordHash: await hashPassword(password), xp: 0, createdAt: new Date() };
   try {
     await users.insertOne(user);
   } catch (err) {
@@ -169,6 +177,7 @@ authRouter.get("/google/callback", async (req, res) => {
           email,
           name,
           googleId: profile.sub,
+          xp: 0,
           ...(profile.picture ? { avatar: profile.picture, googleAvatar: profile.picture } : {}),
           createdAt: new Date(),
         };

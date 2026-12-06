@@ -20,6 +20,8 @@ export interface UserDoc {
   gender?: "male" | "female" | "unknown";
   /** Lần cuối mở chuông thông báo: thông báo chung đăng sau mốc này là "chưa đọc" */
   notificationsReadAt?: Date;
+  /** Điểm kinh nghiệm (XP) dùng để tính cấp độ (Lv.1 trở lên) */
+  xp?: number;
   createdAt: Date;
 }
 
@@ -237,6 +239,16 @@ export interface AnalyticsReferrerDoc {
   createdAt: Date;
 }
 
+/** Nhật ký cộng điểm kinh nghiệm (chống cộng trùng & tính giới hạn ngày) */
+export interface XpEventDoc {
+  _id: string;
+  userId: ObjectId;
+  kind: "comment" | "review" | "watch" | "upvote" | "daily";
+  amount: number;
+  day: string;
+  createdAt: Date;
+}
+
 let mongo: Promise<{ client: MongoClient; db: Db }> | undefined;
 
 async function connect() {
@@ -282,6 +294,8 @@ async function connect() {
     db.collection<AnalyticsMovieDailyDoc>("analytics_movie_daily").createIndex({ createdAt: 1 }, { expireAfterSeconds: 35 * 24 * 3600 }),
     db.collection<AnalyticsReferrerDoc>("analytics_referrers").createIndex({ day: 1, views: -1 }),
     db.collection<AnalyticsReferrerDoc>("analytics_referrers").createIndex({ createdAt: 1 }, { expireAfterSeconds: 35 * 24 * 3600 }),
+    db.collection<XpEventDoc>("xp_events").createIndex({ userId: 1, day: 1, kind: 1 }),
+    db.collection<XpEventDoc>("xp_events").createIndex({ createdAt: 1 }, { expireAfterSeconds: 90 * 24 * 3600 }),
   ]);
   return { client, db };
 }
@@ -314,5 +328,6 @@ export async function collections() {
     analyticsMovies: db.collection<AnalyticsMovieDoc>("analytics_movies"),
     analyticsMovieDaily: db.collection<AnalyticsMovieDailyDoc>("analytics_movie_daily"),
     analyticsReferrers: db.collection<AnalyticsReferrerDoc>("analytics_referrers"),
+    xpEvents: db.collection<XpEventDoc>("xp_events"),
   };
 }

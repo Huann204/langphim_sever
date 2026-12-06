@@ -3,7 +3,8 @@ import { ObjectId } from "mongodb";
 import { InputError, requireUser, userOf, withUser } from "../auth.js";
 import { MAX_CONTENT, cleanKind, cleanSlug, communityStats, dto, listComments, listTopComments, parseId } from "../comments.js";
 import { collections, type CommentDoc } from "../db.js";
-import { notifyReply } from "../notifications.js";
+import { awardXp, ensureUserXp, levelFromXp } from "../levels.js";
+import { isAdmin, notifyReply } from "../notifications.js";
 
 export const commentsRouter = Router();
 
@@ -86,6 +87,7 @@ commentsRouter.post("/", requireUser, async (req, res) => {
     createdAt: new Date(),
   };
 
+  const baseXp = await ensureUserXp(user).catch(() => user.xp ?? 0);
   if (isReview) {
     // Thay đánh giá cũ của người này; các phản hồi chuyển sang đánh giá mới
     const old = await comments.findOne({ movieSlug, kind: "review", parentId: null, userId: user._id });
@@ -97,7 +99,8 @@ commentsRouter.post("/", requireUser, async (req, res) => {
   await comments.insertOne(doc);
   // Báo cho những người trong chuỗi; lỗi khi tạo thông báo không làm hỏng việc đăng bình luận
   if (parent) await notifyReply(parent, doc).catch((err) => console.error("[notify]", err));
-  res.json({ item: dto(doc) });
+  const xpGain = await awardXp(user._id, isReview ? "review" : "comment", isReview ? `review:${movieSlug}` : undefined).catch(() => 0);
+  res.json({ item: dto(doc, { level: levelFromXp(baseXp + xpGain), ...(isAdmin(user) ? { admin: true } : {}) }) });
 });
 
 /** DELETE /api/comments/:id → chỉ người viết mới xoá được (xoá kèm phản hồi và lượt bình chọn) */
@@ -126,12 +129,18 @@ commentsRouter.post("/:id/vote", requireUser, async (req, res) => {
   const value = req.body?.value === 1 ? 1 : req.body?.value === -1 ? -1 : 0;
 
   const { comments, votes } = await collections();
-  if (!(await comments.findOne({ _id: commentId }, { projection: { _id: 1 } }))) {
+  const target = await comments.findOne({ _id: commentId }, { projection: { _id: 1, userId: 1 } });
+  if (!target) {
     throw new InputError("Bình luận không còn tồn tại", 404);
   }
   const key = `${commentId.toHexString()}:${user._id.toHexString()}`;
   if (value === 0) await votes.deleteOne({ _id: key });
   else await votes.updateOne({ _id: key }, { $set: { commentId, userId: user._id, value } }, { upsert: true });
+
+  // Thưởng XP khi nhận lượt thích từ người khác (chống trùng mỗi người/bình luận qua eventKey)
+  if (value === 1 && !target.userId.equals(user._id)) {
+    void awardXp(target.userId, "upvote", `upvote:${commentId.toHexString()}:${user._id.toHexString()}`).catch(() => {});
+  }
 
   // Đếm lại cho chính xác (tránh lệch số khi bấm liên tục)
   const [up, down] = await Promise.all([

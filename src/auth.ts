@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import type { NextFunction, Request, Response } from "express";
 import type { ObjectId } from "mongodb";
 import { collections, type UserDoc } from "./db.js";
+import { levelFromXp } from "./levels.js";
 import { isAdmin } from "./notifications.js";
 
 /*
@@ -36,11 +37,14 @@ const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const sessionToken = (req: Request): string | undefined => req.cookies?.[SESSION_COOKIE];
 
 /** Thông tin người dùng gửi về trình duyệt (không có mật khẩu); `admin`: hiện menu quản trị */
-export function publicUser(u: Pick<UserDoc, "_id" | "name" | "email" | "avatar">) {
+export function publicUser(u: Pick<UserDoc, "_id" | "name" | "email" | "avatar" | "xp">) {
+  const xp = Math.max(0, Math.floor(u.xp ?? 0));
   return {
     id: u._id.toHexString(),
     name: u.name,
     email: u.email,
+    xp,
+    level: levelFromXp(xp),
     ...(u.avatar ? { avatar: u.avatar } : {}),
     ...(isAdmin(u) ? { admin: true } : {}),
   };

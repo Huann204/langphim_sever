@@ -11,17 +11,22 @@ import {
 } from "../auth.js";
 import { AVATAR_PRESETS, GENDERS, type Gender } from "../avatars.js";
 import { collections, type UserDoc } from "../db.js";
+import { ensureUserXp, levelFromXp, xpForLevel } from "../levels.js";
+import { isAdmin } from "../notifications.js";
 
 export const accountRouter = Router();
 accountRouter.use(requireUser);
 
 /** Thông tin tài khoản gửi về trang Tài khoản */
 function accountDto(u: UserDoc) {
+  const xp = Math.max(0, Math.floor(u.xp ?? 0));
   return {
     id: u._id.toHexString(),
     email: u.email,
     name: u.name,
     gender: u.gender ?? "unknown",
+    xp,
+    level: levelFromXp(xp),
     ...(u.avatar ? { avatar: u.avatar } : {}),
     ...(u.googleAvatar ? { googleAvatar: u.googleAvatar } : {}),
     hasPassword: Boolean(u.passwordHash),
@@ -30,8 +35,10 @@ function accountDto(u: UserDoc) {
 }
 
 /** GET /api/account → thông tin tài khoản của người đang đăng nhập */
-accountRouter.get("/", (_req, res) => {
-  res.set("Cache-Control", "no-store").json({ account: accountDto(userOf(res)) });
+accountRouter.get("/", async (_req, res) => {
+  const user = userOf(res);
+  const xp = await ensureUserXp(user).catch(() => user.xp ?? 0);
+  res.set("Cache-Control", "no-store").json({ account: accountDto({ ...user, xp }) });
 });
 
 /** PATCH /api/account { name?, gender?, avatar? } → cập nhật tên, giới tính, ảnh đại diện */
@@ -80,4 +87,16 @@ accountRouter.post("/password", async (req, res) => {
   // Đổi mật khẩu thì đăng xuất các thiết bị khác (giữ phiên hiện tại)
   if (user.passwordHash) await endOtherSessions(req, user._id);
   res.json({ ok: true, hasPassword: true });
+});
+
+/** POST /api/account/admin-level { level } → chỉ quản trị viên dùng để thử nghiệm hiệu ứng các cấp độ */
+accountRouter.post("/admin-level", async (req, res) => {
+  const user = userOf(res);
+  if (!isAdmin(user)) throw new InputError("Không có quyền", 403);
+  const level = Math.floor(Number(req.body?.level));
+  if (!Number.isInteger(level) || level < 1 || level > 100) throw new InputError("Cấp độ không hợp lệ (1–100)");
+  const xp = xpForLevel(level);
+  const { users } = await collections();
+  await users.updateOne({ _id: user._id }, { $set: { xp } });
+  res.json({ account: accountDto({ ...user, xp }) });
 });

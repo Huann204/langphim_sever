@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { requireUser, userOf } from "../auth.js";
 import { collections } from "../db.js";
+import { awardXp } from "../levels.js";
 import { cleanFavorite, cleanHistory, cleanSlug, defined, loadLibrary, saveHistoryDoc } from "../library.js";
 
 /** Tủ phim theo tài khoản: yêu thích, lịch sử xem, vị trí đã xem từng tập */
@@ -35,7 +36,11 @@ libraryRouter.delete("/favorites", async (req, res) => {
  * Rời trang thì trình duyệt gửi bằng fetch keepalive (vẫn là JSON nên đọc như thường).
  */
 libraryRouter.post("/history", async (req, res) => {
-  await saveHistoryDoc(cleanHistory(req.body ?? {}, userOf(res)._id));
+  const doc = cleanHistory(req.body ?? {}, userOf(res)._id);
+  await saveHistoryDoc(doc);
+  if (doc.position >= 60 || (doc.duration > 0 && doc.position / doc.duration >= 0.1)) {
+    void awardXp(doc.userId, "watch", `watch:${doc.slug}/${doc.episodeSlug}`).catch(() => {});
+  }
   res.json({ ok: true });
 });
 
