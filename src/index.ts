@@ -3,6 +3,7 @@ import cookieParser from "cookie-parser";
 import { errorHandler } from "./auth.js";
 import { getDb } from "./db.js";
 import { accountRouter } from "./routes/account.js";
+import { analyticsRouter } from "./routes/analytics.js";
 import { authRouter } from "./routes/auth.js";
 import { commentsRouter } from "./routes/comments.js";
 import { libraryRouter } from "./routes/library.js";
@@ -39,6 +40,7 @@ app.use("/api/comments", commentsRouter);
 app.use("/api/notifications", notificationsRouter);
 app.use("/api/announcements", announcementsRouter);
 app.use("/api/rooms", roomsRouter);
+app.use("/api/analytics", analyticsRouter);
 
 app.use("/api", (_req, res) => {
   res.status(404).json({ error: "Không có API này" });

@@ -183,6 +183,60 @@ export interface AnnouncementDoc {
   createdAt: Date;
 }
 
+/** Thống kê truy cập gộp theo ngày (UTC+7): YYYY-MM-DD */
+export interface AnalyticsDailyDoc {
+  _id: string;
+  views: number;
+  uniqueVisitors: number;
+  desktop: number;
+  mobile: number;
+}
+
+/** Khách truy cập theo ngày (đếm khách duy nhất trong ngày & số người đang online 5 phút gần nhất) */
+export interface AnalyticsVisitorDoc {
+  /** `${day}:${visitorHash}` */
+  _id: string;
+  day: string;
+  visitorHash: string;
+  lastPath: string;
+  device: "desktop" | "mobile";
+  lastSeenAt: Date;
+}
+
+/** Tổng lượt xem từng phim toàn thời gian */
+export interface AnalyticsMovieDoc {
+  /** Slug phim */
+  _id: string;
+  name?: string;
+  poster?: string;
+  views: number;
+  watchViews: number;
+  lastViewedAt: Date;
+}
+
+/** Lượt xem từng phim theo ngày (để lọc Top phim Hôm nay / 7 ngày / 30 ngày) */
+export interface AnalyticsMovieDailyDoc {
+  /** `${day}:${slug}` */
+  _id: string;
+  day: string;
+  slug: string;
+  name?: string;
+  poster?: string;
+  views: number;
+  watchViews: number;
+  createdAt: Date;
+}
+
+/** Nguồn truy cập (referrer) theo ngày */
+export interface AnalyticsReferrerDoc {
+  /** `${day}:${source}` */
+  _id: string;
+  day: string;
+  source: string;
+  views: number;
+  createdAt: Date;
+}
+
 let mongo: Promise<{ client: MongoClient; db: Db }> | undefined;
 
 async function connect() {
@@ -221,6 +275,13 @@ async function connect() {
     db.collection<RoomDoc>("rooms").createIndex({ hostId: 1, createdAt: -1 }),
     db.collection<RoomNotificationDoc>("room_notifications").createIndex({ userId: 1, createdAt: -1 }),
     db.collection<RoomNotificationDoc>("room_notifications").createIndex({ createdAt: 1 }, { expireAfterSeconds: 30 * 24 * 3600 }),
+    db.collection<AnalyticsVisitorDoc>("analytics_visitors").createIndex({ lastSeenAt: 1 }, { expireAfterSeconds: 48 * 3600 }),
+    db.collection<AnalyticsVisitorDoc>("analytics_visitors").createIndex({ day: 1 }),
+    db.collection<AnalyticsMovieDoc>("analytics_movies").createIndex({ views: -1 }),
+    db.collection<AnalyticsMovieDailyDoc>("analytics_movie_daily").createIndex({ day: 1, views: -1 }),
+    db.collection<AnalyticsMovieDailyDoc>("analytics_movie_daily").createIndex({ createdAt: 1 }, { expireAfterSeconds: 35 * 24 * 3600 }),
+    db.collection<AnalyticsReferrerDoc>("analytics_referrers").createIndex({ day: 1, views: -1 }),
+    db.collection<AnalyticsReferrerDoc>("analytics_referrers").createIndex({ createdAt: 1 }, { expireAfterSeconds: 35 * 24 * 3600 }),
   ]);
   return { client, db };
 }
@@ -248,5 +309,10 @@ export async function collections() {
     announcements: db.collection<AnnouncementDoc>("announcements"),
     rooms: db.collection<RoomDoc>("rooms"),
     roomNotifications: db.collection<RoomNotificationDoc>("room_notifications"),
+    analyticsDaily: db.collection<AnalyticsDailyDoc>("analytics_daily"),
+    analyticsVisitors: db.collection<AnalyticsVisitorDoc>("analytics_visitors"),
+    analyticsMovies: db.collection<AnalyticsMovieDoc>("analytics_movies"),
+    analyticsMovieDaily: db.collection<AnalyticsMovieDailyDoc>("analytics_movie_daily"),
+    analyticsReferrers: db.collection<AnalyticsReferrerDoc>("analytics_referrers"),
   };
 }
