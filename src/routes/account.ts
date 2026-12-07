@@ -41,34 +41,59 @@ accountRouter.get("/", async (_req, res) => {
   res.set("Cache-Control", "no-store").json({ account: accountDto({ ...user, xp }) });
 });
 
+const UPLOADED_AVATAR_RE = /^https:\/\/fchat\.vn\/public\/images\/webchat\/[A-Za-z0-9._-]{1,200}\.(?:jpe?g|png|webp|gif)$/i;
+
 /** PATCH /api/account { name?, gender?, avatar? } → cập nhật tên, giới tính, ảnh đại diện */
 accountRouter.patch("/", async (req, res) => {
   const user = userOf(res);
   const body = req.body ?? {};
 
   const set: Partial<{ name: string; gender: Gender; avatar: string }> = {};
+  const unset: Partial<{ avatar: "" }> = {};
   if (body.name !== undefined) set.name = cleanName(body.name);
   if (body.gender !== undefined) {
     if (!GENDERS.some((g) => g.value === body.gender)) throw new InputError("Giới tính không hợp lệ");
     set.gender = body.gender;
   }
   if (body.avatar !== undefined) {
-    // Chỉ cho chọn ảnh có sẵn hoặc lại ảnh Google của chính mình
-    const ok = AVATAR_PRESETS.includes(body.avatar) || (user.googleAvatar && body.avatar === user.googleAvatar);
-    if (!ok) throw new InputError("Ảnh đại diện không hợp lệ");
-    set.avatar = body.avatar;
+    if (body.avatar === null) {
+      unset.avatar = "";
+    } else {
+      // Cho phép ảnh có sẵn, ảnh Google của chính mình, hoặc ảnh vừa tải lên fchat
+      const ok =
+        typeof body.avatar === "string" &&
+        (AVATAR_PRESETS.includes(body.avatar) ||
+          (user.googleAvatar && body.avatar === user.googleAvatar) ||
+          UPLOADED_AVATAR_RE.test(body.avatar));
+      if (!ok) throw new InputError("Ảnh đại diện không hợp lệ");
+      set.avatar = body.avatar;
+    }
   }
 
   const { users, comments } = await collections();
-  if (Object.keys(set).length) await users.updateOne({ _id: user._id }, { $set: set });
-  // Đổi tên / ảnh thì cập nhật luôn trên các bình luận cũ
-  const onComments = {
+  const userUpdate: { $set?: typeof set; $unset?: typeof unset } = {
+    ...(Object.keys(set).length ? { $set: set } : {}),
+    ...(Object.keys(unset).length ? { $unset: unset } : {}),
+  };
+  if (Object.keys(userUpdate).length) await users.updateOne({ _id: user._id }, userUpdate);
+
+  // Đổi / gỡ tên hoặc ảnh thì cập nhật luôn trên các bình luận cũ
+  const commentSet: Partial<{ userName: string; userAvatar: string }> = {
     ...(set.name && set.name !== user.name ? { userName: set.name } : {}),
     ...(set.avatar && set.avatar !== user.avatar ? { userAvatar: set.avatar } : {}),
   };
-  if (Object.keys(onComments).length) await comments.updateMany({ userId: user._id }, { $set: onComments });
+  const commentUnset: Partial<{ userAvatar: "" }> = {
+    ...(unset.avatar !== undefined && user.avatar ? { userAvatar: "" } : {}),
+  };
+  const commentUpdate: { $set?: typeof commentSet; $unset?: typeof commentUnset } = {
+    ...(Object.keys(commentSet).length ? { $set: commentSet } : {}),
+    ...(Object.keys(commentUnset).length ? { $unset: commentUnset } : {}),
+  };
+  if (Object.keys(commentUpdate).length) await comments.updateMany({ userId: user._id }, commentUpdate);
 
-  res.json({ account: accountDto({ ...user, ...set }) });
+  const nextUser = { ...user, ...set };
+  if (unset.avatar !== undefined) delete nextUser.avatar;
+  res.json({ account: accountDto(nextUser) });
 });
 
 /**
