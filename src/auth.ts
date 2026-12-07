@@ -18,6 +18,25 @@ const scrypt = promisify(scryptCb) as (password: string, salt: Buffer, keylen: n
 export const SESSION_COOKIE = "lp_session";
 const SESSION_DAYS = 30;
 export const isProd = process.env.NODE_ENV === "production";
+const cookieSecure = isProd || (process.env.APP_URL?.trim().startsWith("https://") ?? false);
+
+/**
+ * Tên miền dùng chung cho cookie phiên (vd ".langphim.online") để gọi thẳng `api.langphim.online`
+ * từ `langphim.online` vẫn gửi kèm cookie đăng nhập. Localhost / IP giữ host-only (undefined).
+ */
+function cookieDomain(): string | undefined {
+  const explicit = process.env.COOKIE_DOMAIN?.trim();
+  if (explicit) return explicit;
+  const raw = process.env.APP_URL?.trim();
+  if (!raw) return undefined;
+  try {
+    const host = new URL(raw).hostname.toLowerCase().replace(/^www\./, "");
+    if (!host || host === "localhost" || !host.includes(".") || /^[\d.:]+$/.test(host)) return undefined;
+    return `.${host}`;
+  } catch {
+    return undefined;
+  }
+}
 
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16);
@@ -56,7 +75,15 @@ export async function startSession(res: Response, userId: ObjectId) {
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 86400_000);
   const { sessions } = await collections();
   await sessions.insertOne({ _id: sha256(token), userId, expiresAt });
-  res.cookie(SESSION_COOKIE, token, { httpOnly: true, sameSite: "lax", secure: isProd, path: "/", expires: expiresAt });
+  const domain = cookieDomain();
+  res.cookie(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: cookieSecure,
+    path: "/",
+    ...(domain ? { domain } : {}),
+    expires: expiresAt,
+  });
 }
 
 export async function endSession(req: Request, res: Response) {
@@ -65,7 +92,9 @@ export async function endSession(req: Request, res: Response) {
     const { sessions } = await collections();
     await sessions.deleteOne({ _id: sha256(token) });
   }
+  const domain = cookieDomain();
   res.clearCookie(SESSION_COOKIE, { path: "/" });
+  if (domain) res.clearCookie(SESSION_COOKIE, { path: "/", domain });
 }
 
 /** Xoá mọi phiên của người dùng trừ phiên hiện tại (dùng khi đổi mật khẩu) */

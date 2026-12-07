@@ -19,6 +19,48 @@ const app = express();
 // Chạy sau proxy: tin địa chỉ / giao thức proxy gửi kèm (cookie `secure`, req.ip)
 app.set("trust proxy", 1);
 app.disable("x-powered-by");
+
+const ALLOWED_ORIGINS = (() => {
+  const origins = new Set<string>(["https://langphim.online", "https://www.langphim.online"]);
+  const addUrl = (raw?: string) => {
+    if (!raw) return;
+    try {
+      const u = new URL(raw.trim());
+      origins.add(u.origin);
+      const host = u.hostname.toLowerCase();
+      if (host.includes(".") && host !== "localhost" && !/^[\d.:]+$/.test(host)) {
+        const altHost = host.startsWith("www.") ? host.slice(4) : `www.${host}`;
+        origins.add(`${u.protocol}//${altHost}${u.port ? `:${u.port}` : ""}`);
+      }
+    } catch {
+      /* bỏ qua URL không hợp lệ */
+    }
+  };
+  addUrl(process.env.APP_URL);
+  for (const item of (process.env.CORS_ORIGINS ?? "").split(",")) addUrl(item);
+  if (process.env.NODE_ENV !== "production") {
+    origins.add("http://localhost:5173");
+    origins.add("http://127.0.0.1:5173");
+  }
+  return origins;
+})();
+
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Access-Control-Allow-Credentials", "true");
+    res.setHeader("Vary", "Origin");
+  }
+  if (req.method === "OPTIONS") {
+    res.setHeader("Access-Control-Allow-Methods", "GET,POST,PATCH,PUT,DELETE,OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    res.setHeader("Access-Control-Max-Age", "86400");
+    res.status(204).end();
+    return;
+  }
+  next();
+});
 // rawBody: để kiểm tra chữ ký của máy chủ realtime (routes/rooms.ts)
 app.use(
   express.json({
