@@ -2,12 +2,12 @@ import { createHash } from "node:crypto";
 import { Router } from "express";
 import { MongoServerError, ObjectId } from "mongodb";
 import {
+  cookieSecure,
   cleanEmail,
   cleanName,
   cleanPassword,
   endSession,
   hashPassword,
-  isProd,
   publicUser,
   startSession,
   verifyPassword,
@@ -108,7 +108,7 @@ authRouter.get("/google", (req, res) => {
   res.cookie(OAUTH_COOKIE, JSON.stringify({ state, verifier, next }), {
     httpOnly: true,
     sameSite: "lax",
-    secure: isProd,
+    secure: cookieSecure,
     path: "/api/auth/google",
     maxAge: 600_000,
   });

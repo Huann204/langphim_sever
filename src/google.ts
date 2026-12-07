@@ -13,11 +13,26 @@ export function googleConfig() {
   return clientId && clientSecret ? { clientId, clientSecret } : null;
 }
 
-/** Trang web người dùng mở (giao diện React); /api ở đó được chuyển tiếp về máy chủ này */
+/** Trang web người dùng mở (giao diện React) */
 export const appUrl = () => (process.env.APP_URL || "http://localhost:5173").replace(/\/$/, "");
 
+/** Địa chỉ công khai của máy chủ API (tự suy ra https://api.<domain> từ APP_URL nếu không đặt API_PUBLIC_URL) */
+export function apiPublicUrl(): string {
+  const explicit = process.env.API_PUBLIC_URL?.trim();
+  if (explicit) return explicit.replace(/\/$/, "");
+  const app = appUrl();
+  try {
+    const u = new URL(app);
+    const host = u.hostname.toLowerCase().replace(/^www\./, "");
+    if (!host || host === "localhost" || !host.includes(".") || /^[\d.:]+$/.test(host)) return app;
+    return `${u.protocol}//api.${host}${u.port ? `:${u.port}` : ""}`;
+  } catch {
+    return app;
+  }
+}
+
 /** Địa chỉ Google gọi lại (phải khai báo đúng trong Google Cloud Console) */
-export const redirectUri = () => `${appUrl()}/api/auth/google/callback`;
+export const redirectUri = () => `${apiPublicUrl()}/api/auth/google/callback`;
 
 /** Chỉ cho quay lại đường dẫn nội bộ (chặn chuyển hướng sang trang lạ) */
 export function safeNext(v: unknown) {

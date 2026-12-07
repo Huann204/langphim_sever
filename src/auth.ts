@@ -18,7 +18,7 @@ const scrypt = promisify(scryptCb) as (password: string, salt: Buffer, keylen: n
 export const SESSION_COOKIE = "lp_session";
 const SESSION_DAYS = 30;
 export const isProd = process.env.NODE_ENV === "production";
-const cookieSecure = isProd || (process.env.APP_URL?.trim().startsWith("https://") ?? false);
+export const cookieSecure = isProd || (process.env.APP_URL?.trim().startsWith("https://") ?? false);
 
 /**
  * Tên miền dùng chung cho cookie phiên (vd ".langphim.online") để gọi thẳng `api.langphim.online`
